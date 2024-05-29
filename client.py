@@ -66,7 +66,22 @@ parser.add_argument(
 
 
 def train(net, trainloader, optimizer, epochs, device):
-    """Train the model on the training set."""
+    """Train the model on the training set.
+
+    Parameters
+    ----------
+    net: torchvision.model
+        the NN model
+    trainloader: torch.utils.data.DataLoader
+        The train dataloader
+    optimizer: torch.optim
+        The optimizer for NN
+    epochs: int
+        Number of training epochs.
+    device: str
+        gpu or cpu.
+    """
+
     criterion = torch.nn.CrossEntropyLoss()
     for _ in range(epochs):
         for batch in tqdm(trainloader):
@@ -78,7 +93,21 @@ def train(net, trainloader, optimizer, epochs, device):
 
 
 def test(net, testloader, device):
-    """Validate the model on the test set."""
+    """Validate the model on the test set.
+    Parameters
+    ----------
+    net: torchvision.model
+        the NN model
+    trainloader: torch.utils.data.DataLoader
+        The train dataloader
+    optimizer: torch.optim
+        The optimizer for NN
+    epochs: int
+        Number of training epochs.
+    device: str
+        gpu or cpu.
+    """
+
     criterion = torch.nn.CrossEntropyLoss()
     correct, loss = 0, 0.0
     with torch.no_grad():
@@ -94,7 +123,17 @@ def test(net, testloader, device):
 
 # Flower client
 class FlowerClient(fl.client.NumPyClient):
-    """A FlowerClient that trains a MobileNetV3 model"""
+    """A FlowerClient that trains a MobileNetV3 model
+        Parameters
+    ----------
+    trainset: torch.dataset
+        the train dataset
+    valset: torch.dataset
+        the validation dataset
+    num_classes: int
+        number of target classes
+    model_architecture: str
+        The NN model architecture."""
 
     def __init__(self, trainset, valset, num_classes,model_architecture):
         self.trainset = trainset
@@ -121,14 +160,18 @@ class FlowerClient(fl.client.NumPyClient):
         self.model.load_state_dict(state_dict, strict=True)
 
     def get_parameters(self, config):
+        """
+        Get model parameters as a numpy array
+        """
         return [val.cpu().numpy() for _, val in self.model.state_dict().items()]
 
     def fit(self, parameters, config):
-        
+        """Fit model on the data"""
+
         print("\nClient sampled for fit \n")
 
         embeddings_same_model = None
-               
+
         # Loading the model
         self.set_parameters(parameters)
 
@@ -136,9 +179,9 @@ class FlowerClient(fl.client.NumPyClient):
         batch, epochs = config["batch_size"], config["epochs"]
         #current_round = config["server_round"]
         #rounds = config["total_rounds"]
-        
 
-         
+
+
         # Construct dataloader
         trainloader = DataLoader(self.trainset, batch_size=batch, shuffle=True)
         # Define optimizer
@@ -146,13 +189,14 @@ class FlowerClient(fl.client.NumPyClient):
 
         # Train
         train(self.model, trainloader, optimizer, epochs=epochs, device=self.device)
-    
+
         # Return local model and statistics
 
-    
+
         return self.get_parameters({}), len(trainloader.dataset), {}
 
     def evaluate(self, parameters, config):
+        """Evaluate the trained model"""
         print("Client sampled for evaluate")
 
         # Loading the model
@@ -163,7 +207,7 @@ class FlowerClient(fl.client.NumPyClient):
 
         # Evaluate
         loss, accuracy = test(self.model, valloader, device=self.device)
-        
+
         # Return statistics
         return float(loss), len(valloader.dataset), {"accuracy": float(accuracy)}
 
@@ -185,7 +229,7 @@ if __name__ == "__main__":
     pid = os. getpid()
     with open('pid.txt', 'w') as f:
         f.write(str(pid))
-        
+
     main()
     with open('pid.txt', 'w') as f:
         f.write('')

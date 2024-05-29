@@ -1,5 +1,18 @@
 from dataset_fed import FedIsic2019, FedCIFAR10
-def create_datasets(data_path, dataset, cid):
+def create_datasets(data_path, dataset="CIFAR10", cid=0):
+    """Create datasets based on dataset name and client id
+
+    Parameters
+    ----------
+    data_path: str
+        If data_path is given it will ignore the config file and look for the
+        dataset directly in data_path. Defaults to None.
+    dataset: str
+        The name of the dataset. Defaults to CIFAR10.
+    cid: int
+        client id, default to 0.
+    """
+    """Create train and validation dataset"""
     if dataset == 'CIFAR10':
 
         trainsets = FedCIFAR10(root=data_path, train=True, download=True,cid= cid,)

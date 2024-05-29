@@ -81,7 +81,7 @@ def main():
         return config
     # Define strategy
     if args.Strategy == "FedAvg":
-    
+
         strategy = fl.server.strategy.FedAvg(
             fraction_fit=args.sample_fraction,
             fraction_evaluate=args.sample_fraction,
