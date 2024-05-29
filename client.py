@@ -134,13 +134,13 @@ class FlowerClient(fl.client.NumPyClient):
 
         # Read hyperparameters from config set by the server
         batch, epochs = config["batch_size"], config["epochs"]
-        current_round = config["server_round"]
+        #current_round = config["server_round"]
         #rounds = config["total_rounds"]
         
 
          
         # Construct dataloader
-        trainloader = DataLoader(self.trainset[current_round-1], batch_size=batch, shuffle=True)
+        trainloader = DataLoader(self.trainset, batch_size=batch, shuffle=True)
         # Define optimizer
         optimizer = torch.optim.SGD(self.model.parameters(), lr=0.01, momentum=0.9)
 
@@ -159,8 +159,7 @@ class FlowerClient(fl.client.NumPyClient):
         self.set_parameters(parameters)
 
         # Construct dataloader
-        round_ = config["server_round"]
-        valloader = DataLoader(self.valset[round_ - 1], batch_size=64)
+        valloader = DataLoader(self.valset, batch_size=64)
 
         # Evaluate
         loss, accuracy = test(self.model, valloader, device=self.device)
