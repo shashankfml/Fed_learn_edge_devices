@@ -1,17 +1,61 @@
-import random
 import os
-from pathlib import Path
-import torch
-import sklearn
-import albumentations
+import random
 import numpy as np
 import pandas as pd
-import torch
-import torch.nn as nn
+import gdown, zipfile
 from PIL import Image
+from pathlib import Path
+
+
+import sklearn
+import albumentations
 import matplotlib.pyplot as plt
 
+import torch
+import torchvision
+import torch.nn as nn
+from torchvision import transforms
 
+
+
+def download_isic_dataset(dataset_name, download_dir):
+    # Ensure necessary directories exist
+    data_dir = os.path.join(download_dir, 'data')
+    os.makedirs(data_dir, exist_ok=True)
+    
+    extract_to = os.path.join(data_dir, dataset_name)
+    
+    # Check if the dataset is already downloaded
+    if os.path.exists(extract_to):
+        print('Data already downloaded...')
+        return extract_to
+    
+    print('Downloading data...')
+    
+    # Google Drive file ID and filename
+    file_id = '15uNMnR3IoZaQYPoIAHJJeEfgACM5RBH3'
+    filename = 'ISIC_2019.zip'
+    output = os.path.join(download_dir, filename)
+    url = f'https://drive.google.com/uc?id={file_id}'
+    
+    # Download the file
+    print(f"Downloading file from {url} to {output}")
+    gdown.download(url, output, quiet=False)
+    
+    # Check if the file was downloaded
+    if not os.path.exists(output):
+        raise FileNotFoundError(f"Failed to download the file. Path '{output}' does not exist.")
+    
+    # Extract the downloaded zip file
+    os.makedirs(extract_to, exist_ok=True)
+    try:
+        with zipfile.ZipFile(output, 'r') as zip_ref:
+            zip_ref.extractall(extract_to)
+            print(f'File extracted to {extract_to}')
+    except zipfile.BadZipFile:
+        raise zipfile.BadZipFile("The downloaded file is not a zip file or it is corrupted.")
+    
+    return extract_to
 
 class Isic2019Raw(torch.utils.data.Dataset):
     """Pytorch dataset containing all the features, labels and datacenter
@@ -42,44 +86,40 @@ class Isic2019Raw(torch.utils.data.Dataset):
     y_dtype :
     augmentations :
     """
-
-    def __init__(
-        self,
-        X_dtype=torch.float32,
-        y_dtype=torch.int64,
-        augmentations=None,
-        data_path=None,
-    ):
+    dataset_downloaded = False
+    
+    def __init__(self, X_dtype=torch.float32, y_dtype=torch.int64, augmentations=None, data_path=None):
         """
         Cf class docstring
         """
-        # if data_path is None:
-        #     dict = check_dataset_from_config(dataset_name="fed_isic2019", debug=False)
-        #     input_path = dict["dataset_path"]
-        # else:
+
+
         if not (os.path.exists(data_path)):
             raise ValueError(f"The string {data_path} is not a valid path.")
-        input_path = data_path
 
-        # dir = str(Path(os.path.realpath(__file__)).parent.resolve())
-        #dir = '/home/fml-pc/FL/datasets/isic2019/'
-        #print(dir)
-        self.dic = {
-            "input_preprocessed": os.path.join(
-                input_path, "ISIC_2019_Training_Input_preprocessed"
-            ),
-            "train_test_split": os.path.join(
-                input_path, "train_test_split"
-            ),
-        }
+        if not Isic2019Raw.dataset_downloaded:
+            self.input_path = download_isic_dataset('ISIC_2019', data_path)
+            Isic2019Raw.dataset_downloaded = True
+        else:
+            self.input_path = os.path.join(data_path, 'data', 'ISIC_2019')
+        # input_path = download_isic_dataset('ISIC_2019', data_path)
+
+
+        if not (os.path.exists(data_path)):
+            raise ValueError(f"The string {data_path} is not a valid path.")
+        
+        
+        # input_path = data_path
+
+
+
+        self.dic = {"input_preprocessed": os.path.join(self.input_path, "ISIC_2019_Training_Input_preprocessed"), "train_test_split": os.path.join(self.input_path, "train_test_split"),}
         self.X_dtype = X_dtype
         self.y_dtype = y_dtype
         df2 = pd.read_csv(self.dic["train_test_split"])
+        
         images = df2.image.tolist()
-        self.image_paths = [
-            os.path.join(self.dic["input_preprocessed"], image_name + ".jpg")
-            for image_name in images
-        ]
+        self.image_paths = [os.path.join(self.dic["input_preprocessed"], image_name + ".jpg") for image_name in images]
         self.targets = df2.target
         self.augmentations = augmentations
         self.centers = df2.center
@@ -99,10 +139,7 @@ class Isic2019Raw(torch.utils.data.Dataset):
 
         image = np.transpose(image, (2, 0, 1)).astype(np.float32)
 
-        return (
-            torch.tensor(image, dtype=self.X_dtype),
-            torch.tensor(target, dtype=self.y_dtype),
-        )
+        return (torch.tensor(image, dtype=self.X_dtype), torch.tensor(target, dtype=self.y_dtype),)
 
 
 
@@ -133,16 +170,15 @@ class FedIsic2019(Isic2019Raw):
         dataset directly in data_path. Defaults to None.
     """
 
-    def __init__(
-        self,
-        center: int = 0,
-        train: bool = True,
-        pooled: bool = False,
-        debug: bool = False,
+    def __init__(self, 
+        center: int = 0, 
+        train: bool = True, 
         X_dtype: torch.dtype = torch.float32,
         y_dtype: torch.dtype = torch.int64,
         data_path: str = None,
-        centers_: list = [3,4,5],
+        round_: int = 0,
+        cid: int = 0,
+        Drift: bool=False,
     ):
         """Cf class docstring"""
         sz = 200
@@ -167,31 +203,62 @@ class FedIsic2019(Isic2019Raw):
                 ]
             )
 
-        super().__init__(
-            X_dtype=X_dtype,
-            y_dtype=y_dtype,
-            augmentations=augmentations,
-            data_path=data_path,
-        )
+        super().__init__(X_dtype=X_dtype, y_dtype=y_dtype, augmentations=augmentations, data_path=data_path,)
 
         self.center = center
         self.train_test = "train" if train else "test"
-        self.pooled = pooled
         self.key = self.train_test + "_" + str(self.center)
+        self.cid = cid
+
+        self.centers = [self.cid] 
+
         df = pd.read_csv(self.dic["train_test_split"])
 
-        if self.pooled:
-            df2 = df.query("fold == '" + self.train_test + "' ").reset_index(drop=True)
-
-        if not self.pooled:
-            assert center in range(6)
-            #df2 = df.query("fold2 == '" + self.key + "' ").reset_index(drop=True)
-            df2 = df[df['center'].isin(centers_) & (df['fold'] == self.train_test)].reset_index(drop=True)
+        df2 = df[(df['fold'] == self.train_test) & (df['center'].isin(self.centers))].reset_index(drop=True)
 
         images = df2.image.tolist()
-        self.image_paths = [
-            os.path.join(self.dic["input_preprocessed"], image_name + ".jpg")
-            for image_name in images
-        ]
+
+        self.image_paths = [os.path.join(self.dic["input_preprocessed"], image_name + ".jpg") for image_name in images]
         self.targets = df2.target
         self.centers = df2.center
+
+
+# Custom dataset class to filter CIFAR-10 based on desired classes
+class FedCIFAR10(torch.utils.data.Dataset):
+    def __init__(self, root=None, train=True, download=False,cid = 0, Drift=False):
+        self.transform = transforms.Compose([
+            transforms.ToTensor(),
+            transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
+        ])
+        self.cid = cid
+        if self.cid == 0:
+            target_classes = ['bird', 'cat', 'deer', 'dog'] 
+        elif cid == 1:
+            target_classes = ['airplane', 'automobile']
+        elif cid == 2:
+            target_classes = ['car', 'ship']
+        else:
+            target_classes = ['frog','horse']
+        
+        self.target_classes = target_classes
+        path = os.path.join(root, 'data', 'CIFAR10')
+        self.cifar10 = torchvision.datasets.CIFAR10(root=path, train=train, download=download)
+        self.class_to_idx = {cls: idx for idx, cls in enumerate(self.cifar10.classes)}
+
+        # Filter indices for the desired classes
+        self.indices = [idx for idx, target in enumerate(self.cifar10.targets)
+                        if self.cifar10.classes[target] in self.target_classes]
+
+    def __len__(self):
+        return len(self.indices)
+
+    def __getitem__(self, idx):
+        real_idx = self.indices[idx]
+        img, target = self.cifar10[real_idx]
+        if self.transform:
+            img = self.transform(img)
+        return img, target
+
+
+
+

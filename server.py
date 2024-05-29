@@ -30,28 +30,28 @@ parser.add_argument(
     default=2,
     help="Minimum number of available clients required for sampling (default: 2)",
 )
+parser.add_argument(
+    "--client_epochs",
+    type=int,
+    default=2,
+    help="Number of local epochs for clients(default: 2)",
+)
+
+parser.add_argument(
+    "--client_batch_size",
+    type=int,
+    default=16,
+    help="Batch size to use by clients(default: 16)",
+)
 
 
-# Define metric aggregation function
-def weighted_average(metrics: List[Tuple[int, Metrics]]) -> Metrics:
-    """This function averages teh `accuracy` metric sent by the clients in a `evaluate`
-    stage (i.e. clients received the global model and evaluate it on their local
-    validation sets)."""
-    # Multiply accuracy of each client by number of examples used
-    accuracies = [num_examples * m["accuracy"] for num_examples, m in metrics]
-    examples = [num_examples for num_examples, _ in metrics]
-
-    # Aggregate and return custom metric (weighted average)
-    return {"accuracy": sum(accuracies) / sum(examples)}
-
-
-def fit_config(server_round: int):
-    """Return a configuration with static batch size and (local) epochs."""
-    config = {
-        "epochs": 5,  # Number of local epochs done by clients
-        "batch_size": 32,  # Batch size to use by clients during fit()
-    }
-    return config
+parser.add_argument(
+    "--Strategy",
+    type=str,
+    default='FedAvg',
+    choices=['FedAvg', 'FedProx', 'FedAdam','FedYogi','FedAdagrad'],
+    help="Federated learning strategy (default: FedAvg)",
+)
 
 
 def main():
@@ -59,15 +59,46 @@ def main():
 
     print(args)
 
+    # Define metric aggregation function
+    def weighted_average(metrics: List[Tuple[int, Metrics]]) -> Metrics:
+        """This function averages teh `accuracy` metric sent by the clients in a `evaluate`
+        stage (i.e. clients received the global model and evaluate it on their local
+        validation sets)."""
+        # Multiply accuracy of each client by number of examples used
+        accuracies = [num_examples * m["accuracy"] for num_examples, m in metrics]
+        examples = [num_examples for num_examples, _ in metrics]
+
+        # Aggregate and return custom metric (weighted average)
+        return {"accuracy": sum(accuracies) / sum(examples)}
+
+
+    def fit_config(server_round: int):
+        """Return a configuration with static batch size and (local) epochs."""
+        config = {
+            "epochs": args.client_epochs,  # Number of local epochs done by clients
+            "batch_size": args.client_batch_size,  # Batch size to use by clients during fit()
+        }
+        return config
     # Define strategy
-    strategy = fl.server.strategy.FedAvg(
-        fraction_fit=args.sample_fraction,
-        fraction_evaluate=args.sample_fraction,
-        min_fit_clients=args.min_num_clients,
-        min_available_clients = args.min_num_clients,
-        on_fit_config_fn=fit_config,
-        evaluate_metrics_aggregation_fn=weighted_average,
-    )
+    if args.strategy == "FedAvg":
+    
+        strategy = fl.server.strategy.FedAvg(
+            fraction_fit=args.sample_fraction,
+            fraction_evaluate=args.sample_fraction,
+            min_fit_clients=args.min_num_clients,
+            min_available_clients = args.min_num_clients,
+            on_fit_config_fn=fit_config,
+            evaluate_metrics_aggregation_fn=weighted_average,
+        )
+    elif args.strategy == "FedProx":
+        strategy = fl.server.strategy.FedProx(
+            fraction_fit=args.sample_fraction,
+            fraction_evaluate=args.sample_fraction,
+            min_fit_clients=args.min_num_clients,
+            min_available_clients = args.min_num_clients,
+            on_fit_config_fn=fit_config,
+            evaluate_metrics_aggregation_fn=weighted_average,
+        )
 
     # Start Flower server
     fl.server.start_server(

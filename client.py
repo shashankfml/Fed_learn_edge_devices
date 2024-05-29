@@ -1,24 +1,28 @@
 import argparse
 import warnings
+warnings.filterwarnings("ignore", category=UserWarning)
 from collections import OrderedDict
 
 import flwr as fl
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torch.utils.data import DataLoader
+from torch.utils.data import ConcatDataset, DataLoader
 from torchvision.transforms import Compose, Normalize, ToTensor
-from torchvision.models import mobilenet_v3_small
+from torchvision.models import mobilenet_v3_small,resnet18
 from tqdm import tqdm
+from utils import *
 
-from flwr_datasets import FederatedDataset
-from dataset_fed import FedIsic2019
+from client_dataset import FedIsic2019, FedCIFAR10
 
-parser = argparse.ArgumentParser(description="Embedded devices")
+
+# NUM_CLIENTS = 50
+
+parser = argparse.ArgumentParser(description="Flower Embedded devices")
 parser.add_argument(
     "--server_address",
     type=str,
-    default="0.0.0.0:8080",
+    default="10.21.3.10:8080",
     help=f"gRPC server address (default '0.0.0.0:8080')",
 )
 parser.add_argument(
@@ -27,36 +31,37 @@ parser.add_argument(
     required=True,
     help="Client id. Should be an integer between 0 and NUM_CLIENTS",
 )
+
 parser.add_argument(
-    "--data_path",
-    type=str,
-    default="/home/accenture/embedded-devices/Isic_2019_data",
-    help=f"absolute path to data",
+    "--dataset",
+    type = str,
+    choices = ['CIFAR10', 'ISIC_2019'],
+    default = 'ISIC_2019',
+    help = "Specify the dataset to use.",
 )
 
-warnings.filterwarnings("ignore", category=UserWarning)
-NUM_CLIENTS = 50
 
+parser.add_argument(
+    "--model_architecture",
+    type = str,
+    choices = ['mobilenet', 'resnet'],
+    default = 'mobilenet',
+    help = "Model used for training.",
+)
 
-class Net(nn.Module):
-    """Model (simple CNN adapted from 'PyTorch: A 60 Minute Blitz')."""
+parser.add_argument(
+    "--data_dir",
+    type = str,
+    default = '/home/accenture/embedded-devices',
+    help = "Directory where different datasets are present.",
+)
 
-    def __init__(self) -> None:
-        super(Net, self).__init__()
-        self.conv1 = nn.Conv2d(1, 6, 5)
-        self.pool = nn.MaxPool2d(2, 2)
-        self.conv2 = nn.Conv2d(6, 16, 5)
-        self.fc1 = nn.Linear(16 * 4 * 4, 120)
-        self.fc2 = nn.Linear(120, 84)
-        self.fc3 = nn.Linear(84, 10)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.pool(F.relu(self.conv1(x)))
-        x = self.pool(F.relu(self.conv2(x)))
-        x = x.view(-1, 16 * 4 * 4)
-        x = F.relu(self.fc1(x))
-        x = F.relu(self.fc2(x))
-        return self.fc3(x)
+# parser.add_argument(
+#     "--rounds",
+#     type = int,
+#     default = 10,
+#     help = "Number of rounds of training",
+# )
 
 
 def train(net, trainloader, optimizer, epochs, device):
@@ -86,26 +91,19 @@ def test(net, testloader, device):
     accuracy = correct / len(testloader.dataset)
     return loss, accuracy
 
-def isic_dataset(centers, data_path):
-    trainset = FedIsic2019(train=True, pooled=False, data_path=data_path, centers_=centers)
-    validset = FedIsic2019(train=False, pooled=False, data_path=data_path, centers_=centers)
-                # valset_size = int(0.2* len(train_dataset_full))
-                # trainset, valset = torch.utils.data.random_split(Expt_data, [len(Expt_data) - valset_size, valset_size])
-    return trainset, validset
-
-
-# Flower client, adapted from Pytorch quickstart/simulation example
+# Flower client
 class FlowerClient(fl.client.NumPyClient):
     """A FlowerClient that trains a MobileNetV3 model"""
 
-    def __init__(self, trainset, valset, use_mnist):
+    def __init__(self, trainset, valset, num_classes,model_architecture):
         self.trainset = trainset
         self.valset = valset
         # Instantiate model
-        if use_mnist:
-            self.model = Net()
-        else:
-            self.model = mobilenet_v3_small(num_classes=8)
+        if model_architecture == "mobilenet":
+            self.model = mobilenet_v3_small(num_classes=num_classes)
+        elif model_architecture == "Resnet":
+            self.model = resnet18(weights='IMAGENET1K_V1')
+            self.model.fc = nn.Linear(self.model.fc.in_features, num_classes)
         # Determine device
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         self.model.to(self.device)  # send model to device
@@ -125,48 +123,69 @@ class FlowerClient(fl.client.NumPyClient):
         return [val.cpu().numpy() for _, val in self.model.state_dict().items()]
 
     def fit(self, parameters, config):
-        print("Client sampled for fit()")
+        
+        print("\nClient sampled for fit \n")
+
+        embeddings_same_model = None
+               
+        # Loading the model
         self.set_parameters(parameters)
+
         # Read hyperparameters from config set by the server
         batch, epochs = config["batch_size"], config["epochs"]
+        current_round = config["server_round"]
+        #rounds = config["total_rounds"]
+        
+
+         
         # Construct dataloader
-        trainloader = DataLoader(self.trainset, batch_size=batch, shuffle=True)
+        trainloader = DataLoader(self.trainset[current_round-1], batch_size=batch, shuffle=True)
         # Define optimizer
         optimizer = torch.optim.SGD(self.model.parameters(), lr=0.01, momentum=0.9)
+
         # Train
         train(self.model, trainloader, optimizer, epochs=epochs, device=self.device)
+    
         # Return local model and statistics
+
+    
         return self.get_parameters({}), len(trainloader.dataset), {}
 
     def evaluate(self, parameters, config):
-        print("Client sampled for evaluate()")
+        print("Client sampled for evaluate")
+
+        # Loading the model
         self.set_parameters(parameters)
+
         # Construct dataloader
-        valloader = DataLoader(self.valset, batch_size=64)
+        round_ = config["server_round"]
+        valloader = DataLoader(self.valset[round_ - 1], batch_size=64)
+
         # Evaluate
         loss, accuracy = test(self.model, valloader, device=self.device)
+        
         # Return statistics
         return float(loss), len(valloader.dataset), {"accuracy": float(accuracy)}
-
 
 def main():
     args = parser.parse_args()
     print(args)
 
-    assert args.cid < NUM_CLIENTS
-    
-    centers = [1,2] if args.cid == 0 else [3,4] if args.cid == 1 else [0,5]
-    data_path =  args.data_path
-    trainset, valset = isic_dataset(centers, data_path)
-    use_mnist = False
-    # Start Flower client setting its associated data partition
+    # assert args.cid < NUM_CLIENTS
+
+    trainsets, valsets, num_classes = create_datasets(args.data_dir, args.dataset, args.rounds, args.cid)
+
     fl.client.start_client(
         server_address=args.server_address,
-        client=FlowerClient(
-            trainset=trainset, valset=valset, use_mnist=use_mnist
-        ).to_client(),
-    )
+        client=FlowerClient(trainset=trainsets, valset=valsets, num_classes = num_classes, model_architecture = args.model_architecture).to_client())
+
 
 
 if __name__ == "__main__":
+    pid = os. getpid()
+    with open('pid.txt', 'w') as f:
+        f.write(str(pid))
+        
     main()
+    with open('pid.txt', 'w') as f:
+        f.write('')

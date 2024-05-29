@@ -1,5 +1,5 @@
-flwr>=1.0, <2.0
-flwr-datasets[vision]>=0.0.2, <1.0.0
+flwr>=1.0, <1.8
+flwr-datasets[vision]==0.0.2
 tqdm==4.65.0
 albumentations==1.4.1
-matplotlib==3.8.3
+matplotlib==3.7.5
