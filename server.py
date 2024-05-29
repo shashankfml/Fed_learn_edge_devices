@@ -98,6 +98,7 @@ def main():
             min_available_clients = args.min_num_clients,
             on_fit_config_fn=fit_config,
             evaluate_metrics_aggregation_fn=weighted_average,
+            proximal_mu = 0.2
         )
 
     # Start Flower server

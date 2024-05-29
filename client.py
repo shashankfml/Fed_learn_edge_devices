@@ -102,7 +102,7 @@ class FlowerClient(fl.client.NumPyClient):
         # Instantiate model
         if model_architecture == "mobilenet":
             self.model = mobilenet_v3_small(num_classes=num_classes)
-        elif model_architecture == "Resnet":
+        elif model_architecture == "resnet":
             self.model = resnet18(weights='IMAGENET1K_V1')
             self.model.fc = nn.Linear(self.model.fc.in_features, num_classes)
         # Determine device
