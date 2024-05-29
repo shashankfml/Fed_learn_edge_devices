@@ -3,3 +3,4 @@ flwr-datasets[vision]==0.0.2
 tqdm==4.65.0
 albumentations==1.4.1
 matplotlib==3.7.5
+gdown==5.2.0
