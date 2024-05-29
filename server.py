@@ -15,8 +15,8 @@ parser.add_argument(
 parser.add_argument(
     "--rounds",
     type=int,
-    default=5,
-    help="Number of rounds of federated learning (default: 5)",
+    default=2,
+    help="Number of rounds of federated learning (default: 2)",
 )
 parser.add_argument(
     "--sample_fraction",
@@ -80,7 +80,7 @@ def main():
         }
         return config
     # Define strategy
-    if args.strategy == "FedAvg":
+    if args.Strategy == "FedAvg":
     
         strategy = fl.server.strategy.FedAvg(
             fraction_fit=args.sample_fraction,
@@ -90,7 +90,7 @@ def main():
             on_fit_config_fn=fit_config,
             evaluate_metrics_aggregation_fn=weighted_average,
         )
-    elif args.strategy == "FedProx":
+    elif args.Strategy == "FedProx":
         strategy = fl.server.strategy.FedProx(
             fraction_fit=args.sample_fraction,
             fraction_evaluate=args.sample_fraction,

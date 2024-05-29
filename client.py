@@ -1,3 +1,4 @@
+import os
 import argparse
 import warnings
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -13,7 +14,7 @@ from torchvision.models import mobilenet_v3_small,resnet18
 from tqdm import tqdm
 from utils import *
 
-from client_dataset import FedIsic2019, FedCIFAR10
+from dataset_fed import FedIsic2019, FedCIFAR10
 
 
 # NUM_CLIENTS = 50
@@ -173,7 +174,7 @@ def main():
 
     # assert args.cid < NUM_CLIENTS
 
-    trainsets, valsets, num_classes = create_datasets(args.data_dir, args.dataset, args.rounds, args.cid)
+    trainsets, valsets, num_classes = create_datasets(args.data_dir, args.dataset, args.cid)
 
     fl.client.start_client(
         server_address=args.server_address,

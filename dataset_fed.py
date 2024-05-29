@@ -176,9 +176,7 @@ class FedIsic2019(Isic2019Raw):
         X_dtype: torch.dtype = torch.float32,
         y_dtype: torch.dtype = torch.int64,
         data_path: str = None,
-        round_: int = 0,
         cid: int = 0,
-        Drift: bool=False,
     ):
         """Cf class docstring"""
         sz = 200
@@ -225,7 +223,7 @@ class FedIsic2019(Isic2019Raw):
 
 # Custom dataset class to filter CIFAR-10 based on desired classes
 class FedCIFAR10(torch.utils.data.Dataset):
-    def __init__(self, root=None, train=True, download=False,cid = 0, Drift=False):
+    def __init__(self, root=None, train=True, download=False,cid = 0):
         self.transform = transforms.Compose([
             transforms.ToTensor(),
             transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
